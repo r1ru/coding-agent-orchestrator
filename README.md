@@ -1,1 +1,50 @@
 # Coding Agent Orchestrator
+
+Polls a GitHub repository for `Task` issues assigned to you and runs [Claude Code](https://code.claude.com/docs) on the ones that are ready. Progress is tracked with GitHub [issue statuses](https://blog.github.com/changelog/2026-11-23-issue-statuses-and-repository-boards-are-in-public-preview/), which are in public preview.
+
+See [SPEC.md](SPEC.md) for details.
+
+> [!WARNING]
+> This is a personal, experimental project. No stable release is planned and pull requests are not accepted, but discussions are welcome.
+
+> [!CAUTION]
+> Use this only with a private repository where everyone who can create or comment on issues and pull requests is trusted.
+
+## Requirements
+
+- Rust
+- `git`, `gh` and `claude` (authenticated)
+- A private GitHub repository with issue statuses, the issue type `Task` and draft PRs available
+- A GitHub App installed on the repository, with read/write access to contents, issues and pull requests, and its private key
+
+## Recommended setup
+
+### Protect the default branch
+
+This keeps agents from changing the default branch without your review. In Settings > Rules > Rulesets of the target repository, create an active branch ruleset that targets the default branch, with these rules:
+
+- Require a pull request before merging, with at least 1 required approval
+- Block force pushes
+- Require status checks to pass before merging (optional), if you have CI
+
+Do not add the GitHub App to the bypass list: agents act as the app and must not be able to skip the rules.
+
+## Installation
+
+```sh
+cargo install --path .
+```
+
+## Usage
+
+Start the orchestrator from a clone of the target repository whose `origin` is an HTTPS URL:
+
+```sh
+coding-agent-orchestrator \
+    --app-id <APP_ID> \
+    --installation-id <INSTALLATION_ID> \
+    --private-key-path <PATH_TO_PEM> \
+    --max-parallel <MAX_PARALLEL> \
+    --poll-interval <SECONDS> \
+    --assignee <GITHUB_USERNAME>
+```

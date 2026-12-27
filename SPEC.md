@@ -19,7 +19,7 @@ It assumes a human-in-the-loop workflow: agents do the work, and humans review, 
 
 GitHub changes the status automatically in these steps.
 
-1. A human assigns an issue to the assignee. The status becomes `Todo`.
+1. A human assigns an issue of type `Task` to the assignee. The status becomes `Todo`.
 2. The orchestrator starts an agent, which works in its own worktree and opens a draft PR linked to the issue. The status becomes `In progress`.
 3. When the work is done, the agent requests a review from the assignee and then marks the PR as ready for review. The status becomes `In review`.
 4. The assignee reviews the PR. On "Request changes", the orchestrator starts the agent again, which converts the PR back to a draft, addresses the review, requests a re-review and marks the PR as ready again.
@@ -35,7 +35,7 @@ If the agent cannot proceed without a human, it comments the reason on the issue
     - It is open.
     - The latest review by the assignee, ignoring `COMMENTED` reviews, is `CHANGES_REQUESTED`.
     - No review is currently requested from the assignee (i.e. the PR is not waiting for a re-review).
-- **Executable**: an open issue that is assigned to the assignee and meets one of the following:
+- **Executable**: an open issue that has the type `Task`, is assigned to the assignee and meets one of the following:
     - Its status is `Todo` and it is not blocked.
     - Its status is `In progress`.
     - Its status is `In review` and the open PR linked to it is awaiting changes.
@@ -47,7 +47,7 @@ The latest review stays `CHANGES_REQUESTED` until the assignee reviews again, ev
 Repository:
 
 - It is private, and everyone who can write issues, PRs and comments in it is trusted. Agents follow what they read there, without a sandbox or protection against prompt injection (section 10).
-- Issue statuses and draft PRs are available in it. For private repositories, draft PRs depend on the GitHub plan.
+- Issue statuses, the issue type `Task` and draft PRs are available in it. For private repositories, draft PRs depend on the GitHub plan.
 - The GitHub App is installed on it with at least read/write access to pull requests, issues and contents, and its private key has been generated.
 
 Environment:
@@ -64,7 +64,7 @@ Issues and PRs:
 
 Behavior of humans and agents:
 
-- Humans do not modify an issue directly (e.g. its assignee, status or blockers) while it is executable.
+- Humans do not modify an issue directly (e.g. its type, assignee, status or blockers) while it is executable.
 - Humans do not withdraw a "Request changes" review.
 - `claude` is capable and ethical enough to follow its instructions and act within its intended bounds. The orchestrator gives each agent the app's credentials and its own worktree, but does not enforce their use.
 
@@ -73,15 +73,15 @@ Behavior of humans and agents:
 | Component | Description |
 |---|---|
 | `Config` | Command-line arguments |
-| `Client` | Thin, generic wrapper around the GitHub API |
+| `GitHubClient` | Thin, generic wrapper around the GitHub API |
 | Scheduler | Tokio task started by `main`. Finds executable issues and starts agent runners within the concurrency limit |
 | Agent runner | Tokio task started by the scheduler, one per running issue. Runs `claude` on the issue and handles the result |
 
-`Config` and `Client` live until the process exits, so they are leaked and shared as `&'static`:
+`Config` and `GitHubClient` live until the process exits, so they are leaked and shared as `&'static`:
 
 ```rs
 let config: &'static Config = Box::leak(Box::new(Config::parse()));
-let client: &'static Client = Box::leak(Box::new(Client::new(config).await?));
+let client: &'static GitHubClient = Box::leak(Box::new(GitHubClient::new(config).await?));
 // Start the scheduler and wait for it. Exit with an error if it panics
 ```
 
@@ -153,7 +153,7 @@ struct Bot {
     email: String,
 }
 
-struct Client {
+struct GitHubClient {
     crab: Octocrab,
     repo: Repository,
     bot: Bot,
@@ -166,7 +166,7 @@ impl Repository {
     }
 }
 
-impl Client {
+impl GitHubClient {
     async fn new(config: &Config) -> Result<Self> {
         todo!()
     }
@@ -194,7 +194,7 @@ impl Client {
 }
 ```
 
-### `Client::new`
+### `GitHubClient::new`
 
 1. Get the repository with `Repository::from_origin`.
 2. Authenticate as the app with the private key. Get the app slug from `GET /app`.
@@ -216,7 +216,7 @@ The names of the statuses are `Draft`, `Backlog`, `Todo`, `In progress`, `In rev
 ```rs
 struct Scheduler {
     config: &'static Config,
-    client: &'static Client,
+    client: &'static GitHubClient,
     /// In priority order
     run_queue: VecDeque<(IssueId, IssueStatus)>,
     running: HashSet<IssueId>,
@@ -272,7 +272,7 @@ query($owner: String!, $name: String!, $assignee: String!, $cursor: String) {
       first: 100
       after: $cursor
       states: OPEN
-      filterBy: { assignee: $assignee }
+      filterBy: { assignee: $assignee, type: "Task" }
       orderBy: { field: CREATED_AT, direction: ASC }
     ) {
       pageInfo { hasNextPage endCursor }
@@ -303,7 +303,7 @@ query($owner: String!, $name: String!, $assignee: String!, $cursor: String) {
 }
 ```
 
-Repeat the query with `$cursor` set to `endCursor` while `hasNextPage` is true. It only returns open issues assigned to the assignee, so only the conditions on the status are left to check:
+Repeat the query with `$cursor` set to `endCursor` while `hasNextPage` is true. It only returns open issues of type `Task` assigned to the assignee, so only the conditions on the status are left to check:
 
 ```rs
 let executable = match issue.status {
@@ -343,7 +343,7 @@ for (id, status) in executable_issues {
 ```rs
 struct AgentRunner {
     config: &'static Config,
-    client: &'static Client,
+    client: &'static GitHubClient,
     id: IssueId,
     status: IssueStatus,
 }
@@ -351,7 +351,7 @@ struct AgentRunner {
 impl AgentRunner {
     fn new(
         config: &'static Config,
-        client: &'static Client,
+        client: &'static GitHubClient,
         id: IssueId,
         status: IssueStatus,
     ) -> Self {

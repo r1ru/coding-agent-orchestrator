@@ -1,0 +1,31 @@
+query($owner: String!, $name: String!, $assignee: String!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    issues(
+      first: 100
+      after: $cursor
+      states: OPEN
+      filterBy: { assignee: $assignee, type: "Task" }
+      orderBy: { field: CREATED_AT, direction: ASC }
+    ) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number
+        status { name }
+        blockedBy(first: 100) {
+          nodes { state }
+        }
+        closedByPullRequestsReferences(first: 10) {
+          nodes {
+            state
+            reviews(last: 1, author: $assignee, states: [APPROVED, CHANGES_REQUESTED, DISMISSED]) {
+              nodes { state }
+            }
+            reviewRequests(first: 10) {
+              nodes { requestedReviewer { ... on User { login } } }
+            }
+          }
+        }
+      }
+    }
+  }
+}

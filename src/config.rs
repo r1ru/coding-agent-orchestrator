@@ -1,0 +1,33 @@
+use std::{
+    num::{NonZeroU64, NonZeroUsize},
+    path::PathBuf,
+};
+
+/// Polls a GitHub repository for Task issues assigned to you and runs Claude Code on the ones that
+/// are ready
+#[derive(Debug, clap::Parser)]
+pub struct Config {
+    /// GitHub App ID
+    #[arg(long)]
+    pub app_id: u64,
+
+    /// GitHub App installation ID
+    #[arg(long)]
+    pub installation_id: u64,
+
+    /// Path to the private key (PEM) of the GitHub App
+    #[arg(long)]
+    pub private_key_path: PathBuf,
+
+    /// Maximum number of agents running in parallel
+    #[arg(long)]
+    pub max_parallel: NonZeroUsize,
+
+    /// Interval between fetches of executable issues, in seconds
+    #[arg(long)]
+    pub poll_interval: NonZeroU64,
+
+    /// GitHub username of the assignee
+    #[arg(long)]
+    pub assignee: String,
+}
