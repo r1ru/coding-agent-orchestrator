@@ -19,7 +19,7 @@ It assumes a human-in-the-loop workflow: agents do the work, and humans review, 
 
 GitHub changes the status automatically in these steps.
 
-1. A human assigns an issue of type `Task` to the assignee. The status becomes `Todo`.
+1. The assignee assigns an issue of type `Task` to themselves. The status becomes `Todo`.
 2. The orchestrator starts an agent, which works in its own worktree and opens a draft PR linked to the issue. The status becomes `In progress`.
 3. When the work is done, the agent requests a review from the assignee and then marks the PR as ready for review. The status becomes `In review`.
 4. The assignee reviews the PR. On "Request changes", the orchestrator starts the agent again, which converts the PR back to a draft, addresses the review, requests a re-review and marks the PR as ready again.
@@ -35,7 +35,8 @@ If the agent cannot proceed without a human, it comments the reason on the issue
     - It is open.
     - The latest review by the assignee, ignoring `COMMENTED` reviews, is `CHANGES_REQUESTED`.
     - No review is currently requested from the assignee (i.e. the PR is not waiting for a re-review).
-- **Executable**: an open issue that has the type `Task`, is assigned to the assignee and meets one of the following:
+- **Self-assigned**: an issue that is assigned to the assignee and was last assigned to them by themselves, not by another user or a bot.
+- **Executable**: an open issue that has the type `Task`, is self-assigned and meets one of the following:
     - Its status is `Todo` and it is not blocked.
     - Its status is `In progress`.
     - Its status is `In review` and the open PR linked to it is awaiting changes.
@@ -283,6 +284,15 @@ query($owner: String!, $name: String!, $assignee: String!, $cursor: String) {
         blockedBy(first: 100) {
           nodes { state }
         }
+        # The latest assignment. login is missing if the assignee is not a user (e.g. a bot)
+        timelineItems(last: 1, itemTypes: [ASSIGNED_EVENT]) {
+          nodes {
+            ... on AssignedEvent {
+              actor { login }
+              assignee { ... on User { login } }
+            }
+          }
+        }
         # Linked PRs, including merged ones
         closedByPullRequestsReferences(first: 10) {
           nodes {
@@ -303,9 +313,16 @@ query($owner: String!, $name: String!, $assignee: String!, $cursor: String) {
 }
 ```
 
-Repeat the query with `$cursor` set to `endCursor` while `hasNextPage` is true. It only returns open issues of type `Task` assigned to the assignee, so only the conditions on the status are left to check:
+Repeat the query with `$cursor` set to `endCursor` while `hasNextPage` is true. It only returns open issues of type `Task` assigned to the assignee, so self-assignment and the conditions on the status are left to check:
 
 ```rs
+let self_assigned = issue.last_assigned_event.is_some_and(|event| {
+    event.actor == Some(&config.assignee) && event.assignee == Some(&config.assignee)
+});
+if !self_assigned {
+    return None;
+}
+
 let executable = match issue.status {
     Some(Todo) => issue.blocked_by.iter().all(|blocker| blocker.state != Open),
     Some(InProgress) => true,

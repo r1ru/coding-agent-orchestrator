@@ -52,6 +52,7 @@ struct Issue {
     number: IssueId,
     status: Option<Status>,
     blocked_by: Nodes<Blocker>,
+    timeline_items: Nodes<AssignedEvent>,
     closed_by_pull_requests_references: Nodes<PullRequest>,
 }
 
@@ -63,6 +64,12 @@ struct Status {
 #[derive(Deserialize)]
 struct Blocker {
     state: State,
+}
+
+#[derive(Deserialize)]
+struct AssignedEvent {
+    actor: Option<User>,
+    assignee: Option<User>,
 }
 
 #[derive(Deserialize)]
@@ -97,16 +104,28 @@ enum ReviewState {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ReviewRequest {
-    requested_reviewer: Option<Reviewer>,
+    requested_reviewer: Option<User>,
 }
 
 #[derive(Deserialize)]
-struct Reviewer {
+struct User {
     login: Option<String>,
 }
 
 impl Issue {
+    fn is_self_assigned(&self, assignee: &str) -> bool {
+        self.timeline_items.nodes.last().is_some_and(|event| {
+            [&event.actor, &event.assignee]
+                .into_iter()
+                .all(|user| user.as_ref().and_then(|user| user.login.as_deref()) == Some(assignee))
+        })
+    }
+
     fn executable_status(&self, assignee: &str) -> Option<IssueStatus> {
+        if !self.is_self_assigned(assignee) {
+            return None;
+        }
+
         let status = self.status.as_ref()?.name;
         let executable = match status {
             IssueStatus::Todo => self

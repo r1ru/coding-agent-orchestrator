@@ -14,6 +14,14 @@ query($owner: String!, $name: String!, $assignee: String!, $cursor: String) {
         blockedBy(first: 100) {
           nodes { state }
         }
+        timelineItems(last: 1, itemTypes: [ASSIGNED_EVENT]) {
+          nodes {
+            ... on AssignedEvent {
+              actor { login }
+              assignee { ... on User { login } }
+            }
+          }
+        }
         closedByPullRequestsReferences(first: 10) {
           nodes {
             state

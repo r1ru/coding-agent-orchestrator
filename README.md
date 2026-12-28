@@ -1,6 +1,6 @@
 # Coding Agent Orchestrator
 
-Polls a GitHub repository for `Task` issues assigned to you and runs [Claude Code](https://code.claude.com/docs) on the ones that are ready. Progress is tracked with GitHub [issue statuses](https://blog.github.com/changelog/2026-11-23-issue-statuses-and-repository-boards-are-in-public-preview/), which are in public preview.
+Polls a GitHub repository for `Task` issues that you assigned to yourself and runs [Claude Code](https://code.claude.com/docs) on the ones that are ready. Progress is tracked with GitHub [issue statuses](https://blog.github.com/changelog/2026-11-23-issue-statuses-and-repository-boards-are-in-public-preview/), which are in public preview.
 
 See [SPEC.md](SPEC.md) for details.
 

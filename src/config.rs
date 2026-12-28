@@ -3,8 +3,8 @@ use std::{
     path::PathBuf,
 };
 
-/// Polls a GitHub repository for Task issues assigned to you and runs Claude Code on the ones that
-/// are ready
+/// Polls a GitHub repository for Task issues that you assigned to yourself and runs Claude Code on
+/// the ones that are ready
 #[derive(Debug, clap::Parser)]
 pub struct Config {
     /// GitHub App ID
