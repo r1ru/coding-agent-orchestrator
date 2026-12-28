@@ -2,7 +2,7 @@
 
 ## 1. Overview
 
-A Rust program that watches the issues of a GitHub repository and runs Claude Code (`claude`) on those that are ready. Progress is tracked with GitHub [issue statuses](https://github.blog/changelog/2026-11-23-issue-statuses-and-repository-boards-are-in-public-preview/).
+A Rust program that watches the issues of a GitHub repository and runs Claude Code (`claude`) on those that are ready. Progress is tracked with GitHub [issue statuses](https://blog.github.com/changelog/2026-11-23-issue-statuses-and-repository-boards-are-in-public-preview/).
 
 It assumes a human-in-the-loop workflow: agents do the work, and humans review, approve and merge it. Letting agents merge would require mature CI, which is hard to have from the start.
 

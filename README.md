@@ -13,7 +13,8 @@ See [SPEC.md](SPEC.md) for details.
 ## Requirements
 
 - Rust
-- `git`, `gh` and `claude` (authenticated)
+- `git` and `gh`
+- `claude`, authenticated
 - A private GitHub repository with issue statuses, the issue type `Task` and draft PRs available
 - A GitHub App installed on the repository, with read/write access to contents, issues and pull requests, and its private key
 
