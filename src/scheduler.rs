@@ -11,8 +11,8 @@ use tracing::error;
 
 use crate::{
     agent_runner::AgentRunner,
-    client::{GitHubClient, IssueId, IssueStatus},
     config::Config,
+    github_client::{GitHubClient, IssueId, IssueStatus},
 };
 
 const EXECUTABLE_ISSUES_QUERY: &str = include_str!("executable_issues.graphql");

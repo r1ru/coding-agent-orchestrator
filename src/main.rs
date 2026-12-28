@@ -1,13 +1,13 @@
 mod agent_runner;
-mod client;
 mod config;
+mod github_client;
 mod scheduler;
 
 use anyhow::{Context, Result};
 use clap::Parser;
 use tracing::info;
 
-use crate::{client::GitHubClient, config::Config, scheduler::Scheduler};
+use crate::{config::Config, github_client::GitHubClient, scheduler::Scheduler};
 
 #[tokio::main]
 async fn main() -> Result<()> {

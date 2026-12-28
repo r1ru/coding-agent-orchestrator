@@ -8,8 +8,8 @@ use tokio::process::Command;
 use tracing::{error, info, warn};
 
 use crate::{
-    client::{GitHubClient, IssueId, IssueStatus},
     config::Config,
+    github_client::{GitHubClient, IssueId, IssueStatus},
 };
 
 #[derive(Default, Deserialize)]
