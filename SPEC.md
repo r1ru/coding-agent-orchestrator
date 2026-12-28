@@ -201,6 +201,7 @@ impl GitHubClient {
 2. Authenticate as the app with the private key. Get the app slug from `GET /app`.
 3. Switch to the installation. Get the user ID of the bot from `GET /users/<app slug>[bot]`. This is not the app ID.
 4. Fetch the repository once to verify authentication and access.
+5. Check that issues can be assigned to the assignee with `GET /repos/{owner}/{repo}/assignees/{assignee}`. The username is case-sensitive.
 
 If any step fails, the orchestrator exits with an error.
 

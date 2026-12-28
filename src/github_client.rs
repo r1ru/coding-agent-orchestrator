@@ -123,6 +123,15 @@ impl GitHubClient {
             .await
             .with_context(|| format!("failed to access {repo}"))?;
 
+        let assignee = &config.assignee;
+        ensure!(
+            crab.issues(&repo.owner, &repo.name)
+                .check_assignee(assignee)
+                .await
+                .context("failed to check the assignee")?,
+            "issues of {repo} cannot be assigned to {assignee} (the username is case-sensitive)"
+        );
+
         Ok(Self { crab, repo, bot })
     }
 
