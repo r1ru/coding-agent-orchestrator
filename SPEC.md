@@ -532,7 +532,6 @@ Read these fields from the JSON output of `claude`:
 - Turns: `num_turns`
 - Total cost: `total_cost_usd`. Accumulates over all runs of the session, so it is roughly the cost of the issue so far
 - Permission denials: the length of `permission_denials`
-- Safety stops: `safety_stops`
 
 ### Codex
 

@@ -22,7 +22,6 @@ struct ClaudeOutput {
     num_turns: Option<u64>,
     total_cost_usd: Option<f64>,
     permission_denials: Option<Vec<Value>>,
-    safety_stops: Option<u64>,
 }
 
 pub struct AgentRunner {
@@ -221,19 +220,18 @@ fn check_claude_output(id: IssueId, output: &Output) -> Result<(), String> {
         num_turns: turns,
         total_cost_usd: total_cost,
         permission_denials,
-        safety_stops,
     } = serde_json::from_slice(&output.stdout).unwrap_or_default();
     let permission_denials = permission_denials.map(|denials| denials.len());
 
     if output.status.success() {
-        info!(issue = %id, turns, total_cost, permission_denials, safety_stops, "agent finished");
+        info!(issue = %id, turns, total_cost, permission_denials, "agent finished");
         return Ok(());
     }
 
     let reason = result
         .or_else(|| errors.map(|errors| errors.join("\n")))
         .unwrap_or_else(|| String::from_utf8_lossy(&output.stderr).into_owned());
-    warn!(issue = %id, reason, turns, total_cost, permission_denials, safety_stops, "agent failed");
+    warn!(issue = %id, reason, turns, total_cost, permission_denials, "agent failed");
     Err(reason)
 }
 
