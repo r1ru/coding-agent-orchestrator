@@ -76,7 +76,7 @@ Behavior of humans and agents:
 | `Config` | Command-line arguments |
 | `GitHubClient` | Thin, generic wrapper around the GitHub API |
 | Scheduler | Tokio task started by `main`. Finds executable issues and starts agent runners within the concurrency limit |
-| Agent runner | Tokio task started by the scheduler, one per running issue. Runs `claude` on the issue and handles the result |
+| Agent runner | Tokio task started by the scheduler, one per running issue. Prepares the worktree, runs `claude` in it and handles the result |
 
 `Config` and `GitHubClient` live until the process exits, so they are leaked and shared as `&'static`:
 
@@ -118,6 +118,10 @@ struct Config {
     /// GitHub username of the assignee
     #[arg(long)]
     assignee: String,
+
+    /// Directory in which the worktrees of the issues are created
+    #[arg(long)]
+    worktree_dir: PathBuf,
 }
 ```
 
@@ -387,33 +391,49 @@ impl AgentRunner {
 }
 ```
 
-### Running `claude`
+### Preparing the environment variables
+
+`prepare_env` returns the environment variables that make `git`, `gh` and the agent act as the GitHub App:
+
+| Variable | Value |
+|---|---|
+| `GH_TOKEN` | A new access token from `create_access_token` |
+| `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>` | The git configuration below |
 
 ```rs
-let token = client.create_access_token().await?;
 let git_config = [
     ("user.name", client.bot.name.as_str()),
     ("user.email", client.bot.email.as_str()),
     ("credential.helper", ""),
     ("credential.helper", "!gh auth git-credential"),
 ];
+```
 
+- `GH_TOKEN`: authenticates `gh` and, through the credential helper, `git`. Tokens expire after one hour, so issue a new one for every run. If one expires during a run, the next run resumes the work.
+- `GIT_CONFIG_*`: sets the commit author and the credential helper without touching any config file. The empty helper is required: it clears the local user's helpers, which would otherwise be used first.
+
+### Preparing the worktree
+
+`prepare_worktree` returns the path to the worktree of the issue, `<worktree_dir>/issue-<ID>`. Each issue has its own worktree so that agents can work in parallel. If the path exists, it is reused. Otherwise, the worktree is created with the environment variables above:
+
+```sh
+git fetch --no-write-fetch-head origin HEAD:refs/heads/issue-<ID>
+git worktree add <worktree_dir>/issue-<ID> issue-<ID>
+```
+
+The first command creates the local branch `issue-<ID>` from the latest default branch of `origin`. It updates no other branch, so agent runners can run it in parallel without conflicts.
+
+### Running `claude`
+
+```rs
 let output = tokio::process::Command::new("claude")
     .args(["-p", "--permission-mode", "auto"])
     .args(["--output-format", "json"])
-    .arg("-w")
-    .arg(format!("issue-{id}"))
     .arg("-c")
     .arg("--")
     .arg(&prompt)
-    .env("GH_TOKEN", token.expose_secret())
-    .env("GIT_CONFIG_COUNT", git_config.len().to_string())
-    .envs(git_config.iter().enumerate().flat_map(|(i, (key, value))| {
-        [
-            (format!("GIT_CONFIG_KEY_{i}"), *key),
-            (format!("GIT_CONFIG_VALUE_{i}"), *value),
-        ]
-    }))
+    .current_dir(worktree)
+    .envs(env)
     .stdin(Stdio::null())
     .stdout(Stdio::piped())
     .stderr(Stdio::piped())
@@ -423,20 +443,14 @@ let output = tokio::process::Command::new("claude")
     .await?;
 ```
 
-- `-w issue-<ID>`: gives each issue its own worktree so that agents can work in parallel. An existing worktree is reused.
-- `-c`: resumes the session of that worktree. It also works on the first run, when there is no session yet.
+- `-c`: resumes the latest session of the current directory, i.e. of the worktree. It also works on the first run, when there is no session yet.
 - `--permission-mode auto`: runs without permission prompts, which nobody could answer.
 - `--output-format json`: provides the reason for a failure and the fields to log.
-
-The environment variables make the agent act as the GitHub App:
-
-- `GH_TOKEN`: authenticates `gh` and, through the credential helper, `git`. Tokens expire after one hour, so issue a new one for every run. If one expires during a run, the next run resumes the work.
-- `GIT_CONFIG_*`: sets the commit author and the credential helper without touching any config file. The empty helper is required: it clears the local user's helpers, which would otherwise be used first.
 
 ### Handling the result
 
 - **Success** (`claude` exited with code 0): do nothing. The agent and GitHub have already updated the issue.
-- **Failure** (the token could not be issued, or `claude` could not be started or exited with a non-zero code): comment the reason on the issue and set its status to `Backlog`. If `claude` ran, the reason is `result` or `errors` in the JSON, or stderr if there is no JSON. Otherwise, it is the error itself.
+- **Failure** (the token could not be issued, the worktree could not be created, or `claude` could not be started or exited with a non-zero code): comment the reason on the issue and set its status to `Backlog`. If `claude` ran, the reason is `result` or `errors` in the JSON, or stderr if there is no JSON. Otherwise, it is the error itself.
 
 Return the `IssueId` in both cases, even if commenting or updating the status fails.
 

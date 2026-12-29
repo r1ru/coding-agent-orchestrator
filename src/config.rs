@@ -30,4 +30,8 @@ pub struct Config {
     /// GitHub username of the assignee
     #[arg(long)]
     pub assignee: String,
+
+    /// Directory in which the worktrees of the issues are created
+    #[arg(long)]
+    pub worktree_dir: PathBuf,
 }

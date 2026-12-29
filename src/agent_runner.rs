@@ -1,6 +1,9 @@
-use std::process::{Output, Stdio};
+use std::{
+    path::PathBuf,
+    process::{Output, Stdio},
+};
 
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use secrecy::ExposeSecret;
 use serde::Deserialize;
 use serde_json::Value;
@@ -77,7 +80,8 @@ impl AgentRunner {
         }
     }
 
-    async fn run_claude(&self) -> Result<Output> {
+    /// Environment variables that make `git` and `gh` act as the GitHub App
+    async fn prepare_env(&self) -> Result<Vec<(String, String)>> {
         let token = self.client.create_access_token().await?;
         let git_config = [
             ("user.name", self.client.bot.name.as_str()),
@@ -87,22 +91,60 @@ impl AgentRunner {
             ("credential.helper", "!gh auth git-credential"),
         ];
 
+        let mut env = vec![
+            ("GH_TOKEN".to_owned(), token.expose_secret().to_owned()),
+            ("GIT_CONFIG_COUNT".to_owned(), git_config.len().to_string()),
+        ];
+        for (i, (key, value)) in git_config.into_iter().enumerate() {
+            env.push((format!("GIT_CONFIG_KEY_{i}"), key.to_owned()));
+            env.push((format!("GIT_CONFIG_VALUE_{i}"), value.to_owned()));
+        }
+        Ok(env)
+    }
+
+    /// Returns the path to the worktree of the issue, creating it if needed
+    async fn prepare_worktree(&self, env: &[(String, String)]) -> Result<PathBuf> {
+        let branch = format!("issue-{}", self.id);
+        let path = self.config.worktree_dir.join(&branch);
+        if path.try_exists()? {
+            return Ok(path);
+        }
+
+        // Creates the branch from the latest default branch
+        let refspec = format!("HEAD:refs/heads/{branch}");
+        for command in [
+            Command::new("git").args(["fetch", "--no-write-fetch-head", "origin", &refspec]),
+            Command::new("git")
+                .args(["worktree", "add"])
+                .arg(&path)
+                .arg(&branch),
+        ] {
+            let output = command
+                .envs(env.iter().cloned())
+                .stdin(Stdio::null())
+                .output()
+                .await?;
+            ensure!(
+                output.status.success(),
+                "failed to create the worktree: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+        }
+        Ok(path)
+    }
+
+    async fn run_claude(&self) -> Result<Output> {
+        let env = self.prepare_env().await?;
+        let worktree = self.prepare_worktree(&env).await?;
+
         let output = Command::new("claude")
             .args(["-p", "--permission-mode", "auto"])
             .args(["--output-format", "json"])
-            .arg("-w")
-            .arg(format!("issue-{}", self.id))
             .arg("-c")
             .arg("--")
             .arg(self.prompt())
-            .env("GH_TOKEN", token.expose_secret())
-            .env("GIT_CONFIG_COUNT", git_config.len().to_string())
-            .envs(git_config.iter().enumerate().flat_map(|(i, (key, value))| {
-                [
-                    (format!("GIT_CONFIG_KEY_{i}"), *key),
-                    (format!("GIT_CONFIG_VALUE_{i}"), *value),
-                ]
-            }))
+            .current_dir(worktree)
+            .envs(env)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

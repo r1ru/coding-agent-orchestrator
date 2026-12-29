@@ -47,5 +47,8 @@ coding-agent-orchestrator \
     --private-key-path <PATH_TO_PEM> \
     --max-parallel <MAX_PARALLEL> \
     --poll-interval <SECONDS> \
-    --assignee <GITHUB_USERNAME>
+    --assignee <GITHUB_USERNAME> \
+    --worktree-dir <PATH_TO_DIR>
 ```
+
+Each issue gets its own worktree, `<PATH_TO_DIR>/issue-<ID>`.
