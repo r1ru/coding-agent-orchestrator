@@ -34,4 +34,8 @@ pub struct Config {
     /// Directory in which the worktrees of the issues are created
     #[arg(long)]
     pub worktree_dir: PathBuf,
+
+    /// Model used by Claude Code (an alias or a full name)
+    #[arg(long)]
+    pub model: String,
 }

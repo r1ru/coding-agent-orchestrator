@@ -122,6 +122,10 @@ struct Config {
     /// Directory in which the worktrees of the issues are created
     #[arg(long)]
     worktree_dir: PathBuf,
+
+    /// Model used by Claude Code (an alias or a full name)
+    #[arg(long)]
+    model: String,
 }
 ```
 
@@ -428,6 +432,7 @@ The first command creates the local branch `issue-<ID>` from the latest default 
 ```rs
 let output = tokio::process::Command::new("claude")
     .args(["-p", "--permission-mode", "auto"])
+    .args(["--model", &config.model])
     .args(["--output-format", "json"])
     .arg("-c")
     .arg("--")
@@ -445,6 +450,7 @@ let output = tokio::process::Command::new("claude")
 
 - `-c`: resumes the latest session of the current directory, i.e. of the worktree. It also works on the first run, when there is no session yet.
 - `--permission-mode auto`: runs without permission prompts, which nobody could answer.
+- `--model`: uses the configured model, regardless of the local user's settings and the model of the resumed session. It is not validated at startup.
 - `--output-format json`: provides the reason for a failure and the fields to log.
 
 ### Handling the result

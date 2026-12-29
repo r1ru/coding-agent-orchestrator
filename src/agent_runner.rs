@@ -139,6 +139,7 @@ impl AgentRunner {
 
         let output = Command::new("claude")
             .args(["-p", "--permission-mode", "auto"])
+            .args(["--model", &self.config.model])
             .args(["--output-format", "json"])
             .arg("-c")
             .arg("--")

@@ -48,7 +48,8 @@ coding-agent-orchestrator \
     --max-parallel <MAX_PARALLEL> \
     --poll-interval <SECONDS> \
     --assignee <GITHUB_USERNAME> \
-    --worktree-dir <PATH_TO_DIR>
+    --worktree-dir <PATH_TO_DIR> \
+    --model <MODEL>
 ```
 
 Each issue gets its own worktree, `<PATH_TO_DIR>/issue-<ID>`.
