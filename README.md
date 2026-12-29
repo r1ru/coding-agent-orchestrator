@@ -8,14 +8,14 @@ See [SPEC.md](SPEC.md) for details.
 > This is a personal, experimental project. No stable release is planned and pull requests are not accepted, but discussions are welcome.
 
 > [!CAUTION]
-> Use this only with a private repository where everyone who can create or comment on issues and pull requests is trusted.
+> Agents follow what they read in issues, pull requests and comments, and run without a sandbox. Use this only with a repository where everyone who can write them is trusted. A private repository is strongly recommended.
 
 ## Requirements
 
 - Rust
 - `git` and `gh`
 - `claude`, authenticated
-- A private GitHub repository with issue statuses, the issue type `Task` and draft PRs available
+- A GitHub repository with issue statuses, the issue type `Task` and draft PRs available
 - A GitHub App installed on the repository, with read/write access to contents, issues and pull requests, and its private key
 
 ## Recommended setup

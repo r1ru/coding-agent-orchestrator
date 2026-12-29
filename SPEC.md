@@ -47,7 +47,7 @@ The latest review stays `CHANGES_REQUESTED` until the assignee reviews again, ev
 
 Repository:
 
-- It is private, and everyone who can write issues, PRs and comments in it is trusted. Agents follow what they read there, without a sandbox or protection against prompt injection (section 10).
+- Everyone who can write issues, PRs and comments in it is trusted. A private repository is strongly recommended, since anyone can usually write them in a public one. Agents follow what they read there, without a sandbox or protection against prompt injection (section 10).
 - Issue statuses, the issue type `Task` and draft PRs are available in it. For private repositories, draft PRs depend on the GitHub plan.
 - The GitHub App is installed on it with at least read/write access to pull requests, issues and contents, and its private key has been generated.
 
