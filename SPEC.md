@@ -2,7 +2,7 @@
 
 ## 1. Overview
 
-A Rust program that watches the issues of a GitHub repository and runs Claude Code (`claude`) on those that are ready. Progress is tracked with GitHub [issue statuses](https://blog.github.com/changelog/2026-11-23-issue-statuses-and-repository-boards-are-in-public-preview/).
+A Rust program that watches the issues of a GitHub repository and runs Claude Code (`claude`) or Codex CLI (`codex`) on those that are ready. Progress is tracked with GitHub [issue statuses](https://blog.github.com/changelog/2026-11-23-issue-statuses-and-repository-boards-are-in-public-preview/).
 
 It assumes a human-in-the-loop workflow: agents do the work, and humans review, approve and merge it. Letting agents merge would require mature CI, which is hard to have from the start.
 
@@ -12,7 +12,7 @@ It assumes a human-in-the-loop workflow: agents do the work, and humans review, 
 >
 > — Larry Wall, on the first of the [three great virtues of a programmer](https://threevirtues.dev/): Laziness, Impatience and Hubris
 
-- Keep the implementation as small as possible. Rely on existing crates and on the features of `claude`.
+- Keep the implementation as small as possible. Rely on existing crates and on the features of the agent CLIs.
 - Do not add handling for cases that this document assumes away (section 3) or leaves out (section 10).
 
 ### Workflow of an issue
@@ -25,7 +25,7 @@ GitHub changes the status automatically in these steps.
 4. The assignee reviews the PR. On "Request changes", the orchestrator starts the agent again, which converts the PR back to a draft, addresses the review, requests a re-review and marks the PR as ready again.
 5. The assignee approves and merges the PR, which closes the issue. The status becomes `Done`.
 
-If the agent cannot proceed without a human, it comments the reason on the issue and sets the status to `Backlog`. The orchestrator does the same if `claude` fails. The issue is picked up again once a human moves it back to `Todo`.
+If the agent cannot proceed without a human, it comments the reason on the issue and sets the status to `Backlog`. The orchestrator does the same if the agent CLI fails. The issue is picked up again once a human moves it back to `Todo`.
 
 ## 2. Definitions
 
@@ -47,7 +47,7 @@ The latest review stays `CHANGES_REQUESTED` until the assignee reviews again, ev
 
 Repository:
 
-- Everyone who can write issues, PRs and comments in it is trusted. A private repository is strongly recommended, since anyone can usually write them in a public one. Agents follow what they read there, without a sandbox or protection against prompt injection (section 10).
+- Everyone who can write issues, PRs and comments in it is trusted. A private repository is strongly recommended, since anyone can usually write them in a public one. Agents follow what they read there, without protection against prompt injection (section 10).
 - Issue statuses, the issue type `Task` and draft PRs are available in it. For private repositories, draft PRs depend on the GitHub plan.
 - The GitHub App is installed on it with at least read/write access to pull requests, issues and contents, and its private key has been generated.
 
@@ -55,7 +55,8 @@ Environment:
 
 - The repository is already cloned, and the orchestrator is started from the cloned directory.
 - `origin` is an HTTPS URL and points to the repository that holds the issues.
-- `claude`, `git` and `gh` are installed, and `claude` is authenticated.
+- `git` and `gh` are installed.
+- The selected coding agent (`claude` or `codex`) is installed and authenticated.
 - At most one orchestrator runs per repository and assignee.
 
 Issues and PRs:
@@ -67,7 +68,7 @@ Behavior of humans and agents:
 
 - Humans do not modify an issue directly (e.g. its type, assignee, status or blockers) while it is executable.
 - Humans do not withdraw a "Request changes" review.
-- `claude` is capable and ethical enough to follow its instructions and act within its intended bounds. The orchestrator gives each agent the app's credentials and its own worktree, but does not enforce their use.
+- The selected agent is capable and ethical enough to follow its instructions and act within its intended bounds. The orchestrator gives each agent the app's credentials and its own worktree, but does not enforce their use.
 
 ## 4. Architecture
 
@@ -76,7 +77,7 @@ Behavior of humans and agents:
 | `Config` | Command-line arguments |
 | `GitHubClient` | Thin, generic wrapper around the GitHub API |
 | Scheduler | Tokio task started by `main`. Finds executable issues and starts agent runners within the concurrency limit |
-| Agent runner | Tokio task started by the scheduler, one per running issue. Prepares the worktree, runs `claude` in it and handles the result |
+| Agent runner | Tokio task started by the scheduler, one per running issue. Prepares the worktree, runs the selected coding agent in it and handles the result |
 
 `Config` and `GitHubClient` live until the process exits, so they are leaked and shared as `&'static`:
 
@@ -93,6 +94,12 @@ let client: &'static GitHubClient = Box::leak(Box::new(GitHubClient::new(config)
 Parsed with the derive API of [clap](https://docs.rs/clap/latest/clap/). All arguments except `--model` are required and none has a default value: everything should be explicit.
 
 ```rs
+#[derive(Clone, Copy, Debug, clap::ValueEnum)]
+enum Agent {
+    Claude,
+    Codex,
+}
+
 #[derive(Debug, clap::Parser)]
 struct Config {
     /// GitHub App ID
@@ -123,7 +130,11 @@ struct Config {
     #[arg(long)]
     worktree_dir: PathBuf,
 
-    /// Model used by Claude Code (an alias or a full name). If omitted, Claude Code chooses it
+    /// Coding agent to run
+    #[arg(long, value_enum)]
+    agent: Agent,
+
+    /// Model to pass to the agent. If omitted, the agent chooses it
     #[arg(long)]
     model: Option<String>,
 }
@@ -427,20 +438,23 @@ git worktree add <worktree_dir>/issue-<ID> issue-<ID>
 
 The first command creates the local branch `issue-<ID>` from the latest default branch of `origin`. It updates no other branch, so agent runners can run it in parallel without conflicts.
 
-### Running `claude`
+### Running the agent
 
 ```rs
-let mut command = tokio::process::Command::new("claude");
-command
-    .args(["-p", "--permission-mode", "auto"])
-    .args(["--output-format", "json"])
-    .arg("-c");
+let (program, args): (_, &[_]) = match config.agent {
+    Agent::Claude => ("claude", &["-p", "--permission-mode", "auto", "-c", "--output-format", "json"]),
+    Agent::Codex => ("codex", &["exec", "--approve-for-me", "resume", "--last", "--json"]),
+};
+
+let mut command = Command::new(program);
+command.args(args);
 if let Some(model) = &config.model {
     command.args(["--model", model]);
 }
+
 let output = command
     .arg("--")
-    .arg(&prompt)
+    .arg(prompt)
     .current_dir(worktree)
     .envs(env)
     .stdin(Stdio::null())
@@ -452,15 +466,13 @@ let output = command
     .await?;
 ```
 
-- `-c`: resumes the latest session of the current directory, i.e. of the worktree. It also works on the first run, when there is no session yet.
-- `--permission-mode auto`: runs without permission prompts, which nobody could answer.
-- `--model`: passed only if configured. Otherwise, `claude` chooses the model: a new session uses the local user's settings and a resumed one normally keeps its model. The value is not validated at startup.
-- `--output-format json`: provides the reason for a failure and the fields to log.
+- `-c` and `resume --last` resume the latest session in the issue's worktree or start a new one if none exists.
+- Agents run unattended, so `--permission-mode auto` and `--approve-for-me` enable automatic review of permission requests.
 
 ### Handling the result
 
-- **Success** (`claude` exited with code 0): do nothing. The agent and GitHub have already updated the issue.
-- **Failure** (the token could not be issued, the worktree could not be created, or `claude` could not be started or exited with a non-zero code): comment the reason on the issue and set its status to `Backlog`. If `claude` ran, the reason is `result` or `errors` in the JSON, or stderr if there is no JSON. Otherwise, it is the error itself.
+- On exit code 0, take no further action on the issue.
+- On failure, comment the reason on the issue and set its status to `Backlog`.
 
 Return the `IssueId` in both cases, even if commenting or updating the status fails.
 
@@ -509,22 +521,28 @@ Use [tracing](https://docs.rs/tracing/latest/tracing/) with the default formatte
 |---|---|---|
 | `INFO` | The orchestrator started | repository, assignee |
 | `INFO` | An agent started | issue, status |
-| `INFO` | An agent finished successfully | issue, turns, total cost, permission denials, safety stops |
-| `WARN` | An agent failed (section 8) | issue, reason, and the same fields as above if there is a JSON output |
+| `INFO` | An agent finished successfully | issue, plus agent-specific metrics when available |
+| `WARN` | An agent failed (section 8) | issue, reason, plus agent-specific metrics when available |
 | `ERROR` | Fetching issues, commenting or updating a status failed | issue (if any), error |
 
-The fields about a run come from the JSON output of `claude`:
+### Claude Code
+
+Read these fields from the JSON output of `claude`:
 
 - Turns: `num_turns`
 - Total cost: `total_cost_usd`. Accumulates over all runs of the session, so it is roughly the cost of the issue so far
 - Permission denials: the length of `permission_denials`
 - Safety stops: `safety_stops`
 
+### Codex
+
+Log `usage.input_tokens` and `usage.output_tokens` from the last `turn.completed` event in JSONL stdout when available.
+
 ## 10. Out of scope
 
 These were considered and deliberately left out. Do not implement them.
 
-- Sandboxing agents. They run with the permissions of the local user, limited only by the `auto` permission mode of `claude`.
+- Adding a sandbox beyond the selected CLI’s own permission controls.
 - Protecting against prompt injection. Agents read issues, PRs and comments as they are, whoever wrote them.
 - Refreshing the access token during a run.
 - Removing the worktrees of finished issues.

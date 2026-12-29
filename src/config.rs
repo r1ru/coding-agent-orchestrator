@@ -3,7 +3,13 @@ use std::{
     path::PathBuf,
 };
 
-/// Polls a GitHub repository for Task issues that you assigned to yourself and runs Claude Code on
+#[derive(Clone, Copy, Debug, clap::ValueEnum)]
+pub enum Agent {
+    Claude,
+    Codex,
+}
+
+/// Polls a GitHub repository for Task issues that you assigned to yourself and runs a coding agent on
 /// the ones that are ready
 #[derive(Debug, clap::Parser)]
 pub struct Config {
@@ -35,7 +41,11 @@ pub struct Config {
     #[arg(long)]
     pub worktree_dir: PathBuf,
 
-    /// Model used by Claude Code (an alias or a full name). If omitted, Claude Code chooses it
+    /// Coding agent to run
+    #[arg(long, value_enum)]
+    pub agent: Agent,
+
+    /// Model to pass to the agent. If omitted, the agent chooses it
     #[arg(long)]
     pub model: Option<String>,
 }

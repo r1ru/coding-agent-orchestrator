@@ -1,6 +1,6 @@
 # Coding Agent Orchestrator
 
-Polls a GitHub repository for `Task` issues that you assigned to yourself and runs [Claude Code](https://code.claude.com/docs) on the ones that are ready. Progress is tracked with GitHub [issue statuses](https://blog.github.com/changelog/2026-11-23-issue-statuses-and-repository-boards-are-in-public-preview/), which are in public preview.
+Polls a GitHub repository for `Task` issues that you assigned to yourself and runs [Claude Code](https://code.claude.com/docs) or [Codex CLI](https://developers.openai.com/codex/cli/) on the ones that are ready. Progress is tracked with GitHub [issue statuses](https://blog.github.com/changelog/2026-11-23-issue-statuses-and-repository-boards-are-in-public-preview/), which are in public preview.
 
 See [SPEC.md](SPEC.md) for details.
 
@@ -8,13 +8,13 @@ See [SPEC.md](SPEC.md) for details.
 > This is a personal, experimental project. No stable release is planned and pull requests are not accepted, but discussions are welcome.
 
 > [!CAUTION]
-> Agents follow what they read in issues, pull requests and comments, and run without a sandbox. Use this only with a repository where everyone who can write them is trusted. A private repository is strongly recommended.
+> Agents follow what they read in issues, pull requests and comments. Use this only with a repository where everyone who can write them is trusted. A private repository is strongly recommended.
 
 ## Requirements
 
 - Rust
 - `git` and `gh`
-- `claude`, authenticated
+- An authenticated CLI for the selected agent (`claude` or `codex`)
 - A GitHub repository with issue statuses, the issue type `Task` and draft PRs available
 - A GitHub App installed on the repository, with read/write access to contents, issues and pull requests, and its private key
 
@@ -48,9 +48,8 @@ coding-agent-orchestrator \
     --max-parallel <MAX_PARALLEL> \
     --poll-interval <SECONDS> \
     --assignee <GITHUB_USERNAME> \
-    --worktree-dir <PATH_TO_DIR>
+    --worktree-dir <PATH_TO_DIR> \
+    --agent <AGENT>
 ```
 
-Each issue gets its own worktree, `<PATH_TO_DIR>/issue-<ID>`.
-
-To choose the model, add `--model <MODEL>` with an alias (e.g. `opus`) or a full name.
+Use `claude` or `codex` for `<AGENT>`. To specify a model, add `--model <MODEL>`.

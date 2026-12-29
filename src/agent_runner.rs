@@ -11,7 +11,7 @@ use tokio::process::Command;
 use tracing::{error, info, warn};
 
 use crate::{
-    config::Config,
+    config::{Agent, Config},
     github_client::{GitHubClient, IssueId, IssueStatus},
 };
 
@@ -50,8 +50,11 @@ impl AgentRunner {
     pub async fn run(self) -> IssueId {
         info!(issue = %self.id, status = ?self.status, "agent started");
 
-        let result = match self.run_claude().await {
-            Ok(output) => check_output(self.id, &output),
+        let result = match self.run_agent().await {
+            Ok(output) => match self.config.agent {
+                Agent::Claude => check_claude_output(self.id, &output),
+                Agent::Codex => check_codex_output(self.id, &output),
+            },
             Err(error) => {
                 let reason = format!("{error:#}");
                 warn!(issue = %self.id, reason, "agent failed");
@@ -65,15 +68,29 @@ impl AgentRunner {
         self.id
     }
 
-    async fn run_claude(&self) -> Result<Output> {
+    async fn run_agent(&self) -> Result<Output> {
         let env = self.prepare_env().await?;
         let worktree = self.prepare_worktree(&env).await?;
 
-        let mut command = Command::new("claude");
-        command
-            .args(["-p", "--permission-mode", "auto"])
-            .args(["--output-format", "json"])
-            .arg("-c");
+        let (program, args): (_, &[_]) = match self.config.agent {
+            Agent::Claude => (
+                "claude",
+                &[
+                    "-p",
+                    "--permission-mode",
+                    "auto",
+                    "-c",
+                    "--output-format",
+                    "json",
+                ],
+            ),
+            Agent::Codex => (
+                "codex",
+                &["exec", "--approve-for-me", "resume", "--last", "--json"],
+            ),
+        };
+        let mut command = Command::new(program);
+        command.args(args);
         if let Some(model) = &self.config.model {
             command.args(["--model", model]);
         }
@@ -197,7 +214,7 @@ impl AgentRunner {
     }
 }
 
-fn check_output(id: IssueId, output: &Output) -> Result<(), String> {
+fn check_claude_output(id: IssueId, output: &Output) -> Result<(), String> {
     let ClaudeOutput {
         result,
         errors,
@@ -217,5 +234,34 @@ fn check_output(id: IssueId, output: &Output) -> Result<(), String> {
         .or_else(|| errors.map(|errors| errors.join("\n")))
         .unwrap_or_else(|| String::from_utf8_lossy(&output.stderr).into_owned());
     warn!(issue = %id, reason, turns, total_cost, permission_denials, safety_stops, "agent failed");
+    Err(reason)
+}
+
+fn check_codex_output(id: IssueId, output: &Output) -> Result<(), String> {
+    let mut input_tokens = None;
+    let mut output_tokens = None;
+    let mut reason = None;
+    for line in output.stdout.split(|&b| b == b'\n') {
+        let Ok(event) = serde_json::from_slice::<Value>(line) else {
+            continue;
+        };
+        match event["type"].as_str() {
+            Some("turn.completed") => {
+                input_tokens = event["usage"]["input_tokens"].as_u64();
+                output_tokens = event["usage"]["output_tokens"].as_u64();
+            }
+            Some("turn.failed") => reason = event["error"]["message"].as_str().map(str::to_owned),
+            Some("error") => reason = event["message"].as_str().map(str::to_owned),
+            _ => {}
+        }
+    }
+
+    if output.status.success() {
+        info!(issue = %id, input_tokens, output_tokens, "agent finished");
+        return Ok(());
+    }
+
+    let reason = reason.unwrap_or_else(|| format!("codex exited with {}", output.status));
+    warn!(issue = %id, reason, input_tokens, output_tokens, "agent failed");
     Err(reason)
 }
