@@ -2,7 +2,7 @@ use std::fmt;
 
 use anyhow::{Context, Result, ensure};
 use jiff::SignedDuration;
-use octocrab::Octocrab;
+use octocrab::{Octocrab, models::InstallationId};
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -87,8 +87,10 @@ impl Repository {
 impl GitHubClient {
     pub async fn new(config: &Config) -> Result<Self> {
         #[derive(Deserialize)]
-        struct App {
-            slug: String,
+        struct Installation {
+            id: InstallationId,
+            app_slug: String,
+            permissions: Value,
         }
 
         #[derive(Deserialize)]
@@ -103,25 +105,28 @@ impl GitHubClient {
         let app_crab = Octocrab::builder()
             .app_from_rsa_pem(config.app_id.into(), private_key)?
             .build()?;
-        let app: App = app_crab
-            .get("/app", None::<&()>)
+        let installation: Installation = app_crab
+            .get(format!("/repos/{repo}/installation"), None::<&()>)
             .await
-            .context("failed to authenticate as the GitHub App")?;
+            .with_context(|| format!("failed to get the GitHub App installation for {repo}"))?;
+        for permission in ["contents", "issues", "pull_requests"] {
+            ensure!(
+                installation.permissions[permission] == "write",
+                "GitHub App requires write access to {permission} on {repo}"
+            );
+        }
 
-        let crab = app_crab.installation(config.installation_id.into())?;
-        let name = format!("{}[bot]", app.slug);
+        let crab = app_crab.installation(installation.id)?;
+        let slug = installation.app_slug;
+        let name = format!("{slug}[bot]");
         let user: User = crab
-            .get(format!("/users/{}%5Bbot%5D", app.slug), None::<&()>)
+            .get(format!("/users/{slug}%5Bbot%5D"), None::<&()>)
             .await
             .context("failed to get the user of the bot")?;
         let bot = Bot {
             email: format!("{}+{name}@users.noreply.github.com", user.id),
             name,
         };
-
-        crab.get::<Value, _, _>(format!("/repos/{repo}"), None::<&()>)
-            .await
-            .with_context(|| format!("failed to access {repo}"))?;
 
         let assignee = &config.assignee;
         ensure!(

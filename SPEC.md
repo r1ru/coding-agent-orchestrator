@@ -45,7 +45,6 @@ Repository:
 
 - Everyone who can write issues, PRs and comments in it is trusted. A private repository is strongly recommended, since anyone can usually write them in a public one. Agents follow what they read there, without protection against prompt injection (section 10).
 - Issue statuses, the issue type `Task` and draft PRs are available in it. For private repositories, draft PRs depend on the GitHub plan.
-- The GitHub App is installed on it with at least read/write access to pull requests, issues and contents, and its private key has been generated.
 
 Environment:
 
@@ -92,7 +91,7 @@ Use [clap](https://docs.rs/clap/latest/clap/) to parse the [command-line argumen
 
 | Argument | Value |
 |---|---|
-| `--app-id`, `--installation-id` | GitHub App and installation IDs (`u64`) |
+| `--app-id` | GitHub App ID (`u64`) |
 | `--private-key-path` | Path to the app's PEM private key |
 | `--max-parallel` | Maximum number of agents running in parallel (positive integer) |
 | `--poll-interval` | Seconds between polls (positive integer) |
@@ -144,10 +143,11 @@ struct GitHubClient {
 ### `GitHubClient::new`
 
 1. Read the repository owner and name from `git remote get-url origin`.
-2. Authenticate as the app with the private key. Get the app slug from `GET /app`.
-3. Switch to the installation. Get the user ID of the bot from `GET /users/<app slug>[bot]`. This is not the app ID.
-4. Fetch the repository once to verify authentication and access.
-5. Check that issues can be assigned to the assignee with `GET /repos/{owner}/{repo}/assignees/{assignee}`. The username is case-sensitive.
+2. Authenticate with the app ID and private key. Get the installation ID, app slug and permissions from [`GET /repos/{owner}/{repo}/installation`](https://docs.github.com/en/rest/apps/apps#get-a-repository-installation-for-the-authenticated-app).
+3. Require `write` for `contents`, `issues` and `pull_requests`. Report the missing permission on failure.
+4. Authenticate as the installation for subsequent API requests.
+5. Get the bot's user ID from `GET /users/<app slug>[bot]`.
+6. Check that issues can be assigned to the assignee with `GET /repos/{owner}/{repo}/assignees/{assignee}`. The username is case-sensitive.
 
 If any step fails, the orchestrator exits with an error.
 
@@ -406,15 +406,18 @@ Use [tracing](https://docs.rs/tracing/latest/tracing/) with the default formatte
 
 ### Claude Code
 
-Read these fields from the JSON output of `claude`:
+Read metrics from the JSON output of `claude`.
 
-- Turns: `num_turns`
-- Total cost: `total_cost_usd`. Accumulates over all runs of the session, so it is roughly the cost of the issue so far
-- Permission denials: the length of `permission_denials`
+- Turns — `num_turns`
+- Total cost — `total_cost_usd` (cumulative for the session)
+- Permission denials — length of `permission_denials`
 
 ### Codex
 
-Log `usage.input_tokens` and `usage.output_tokens` from the last `turn.completed` event in JSONL stdout when available.
+Read metrics from the last `turn.completed` event in the JSONL output of `codex`.
+
+- Input tokens — `usage.input_tokens`
+- Output tokens — `usage.output_tokens`
 
 ## 10. Out of scope
 

@@ -17,10 +17,6 @@ pub struct Config {
     #[arg(long)]
     pub app_id: u64,
 
-    /// GitHub App installation ID
-    #[arg(long)]
-    pub installation_id: u64,
-
     /// Path to the private key (PEM) of the GitHub App
     #[arg(long)]
     pub private_key_path: PathBuf,

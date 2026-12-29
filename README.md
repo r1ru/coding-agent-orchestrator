@@ -43,7 +43,6 @@ Start the orchestrator from a clone of the target repository whose `origin` is a
 ```sh
 coding-agent-orchestrator \
     --app-id <APP_ID> \
-    --installation-id <INSTALLATION_ID> \
     --private-key-path <PATH_TO_PEM> \
     --max-parallel <MAX_PARALLEL> \
     --poll-interval <SECONDS> \
