@@ -65,19 +65,31 @@ impl AgentRunner {
         self.id
     }
 
-    async fn report_failure(&self, reason: &str) {
-        let id = self.id;
-        let body = format!("The agent failed:\n\n{reason}");
-        if let Err(error) = self.client.create_comment(id, &body).await {
-            error!(issue = %id, error = %format_args!("{error:#}"), "failed to comment");
+    async fn run_claude(&self) -> Result<Output> {
+        let env = self.prepare_env().await?;
+        let worktree = self.prepare_worktree(&env).await?;
+
+        let mut command = Command::new("claude");
+        command
+            .args(["-p", "--permission-mode", "auto"])
+            .args(["--output-format", "json"])
+            .arg("-c");
+        if let Some(model) = &self.config.model {
+            command.args(["--model", model]);
         }
-        if let Err(error) = self
-            .client
-            .update_issue_status(id, IssueStatus::Backlog)
-            .await
-        {
-            error!(issue = %id, error = %format_args!("{error:#}"), "failed to update the status");
-        }
+        let output = command
+            .arg("--")
+            .arg(self.prompt())
+            .current_dir(worktree)
+            .envs(env)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()?
+            .wait_with_output()
+            .await?;
+        Ok(output)
     }
 
     /// Environment variables that make `git` and `gh` act as the GitHub App
@@ -133,33 +145,6 @@ impl AgentRunner {
         Ok(path)
     }
 
-    async fn run_claude(&self) -> Result<Output> {
-        let env = self.prepare_env().await?;
-        let worktree = self.prepare_worktree(&env).await?;
-
-        let mut command = Command::new("claude");
-        command
-            .args(["-p", "--permission-mode", "auto"])
-            .args(["--output-format", "json"])
-            .arg("-c");
-        if let Some(model) = &self.config.model {
-            command.args(["--model", model]);
-        }
-        let output = command
-            .arg("--")
-            .arg(self.prompt())
-            .current_dir(worktree)
-            .envs(env)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()?
-            .wait_with_output()
-            .await?;
-        Ok(output)
-    }
-
     fn prompt(&self) -> String {
         let mut prompt = format!(
             "Work on issue #{} of https://github.com/{}. The assignee is {}.\n\n",
@@ -194,6 +179,21 @@ impl AgentRunner {
         );
 
         prompt
+    }
+
+    async fn report_failure(&self, reason: &str) {
+        let id = self.id;
+        let body = format!("The agent failed:\n\n{reason}");
+        if let Err(error) = self.client.create_comment(id, &body).await {
+            error!(issue = %id, error = %format_args!("{error:#}"), "failed to comment");
+        }
+        if let Err(error) = self
+            .client
+            .update_issue_status(id, IssueStatus::Backlog)
+            .await
+        {
+            error!(issue = %id, error = %format_args!("{error:#}"), "failed to update the status");
+        }
     }
 }
 

@@ -113,14 +113,6 @@ struct User {
 }
 
 impl Issue {
-    fn is_self_assigned(&self, assignee: &str) -> bool {
-        self.timeline_items.nodes.last().is_some_and(|event| {
-            [&event.actor, &event.assignee]
-                .into_iter()
-                .all(|user| user.as_ref().and_then(|user| user.login.as_deref()) == Some(assignee))
-        })
-    }
-
     fn executable_status(&self, assignee: &str) -> Option<IssueStatus> {
         if !self.is_self_assigned(assignee) {
             return None;
@@ -143,6 +135,14 @@ impl Issue {
             _ => false,
         };
         executable.then_some(status)
+    }
+
+    fn is_self_assigned(&self, assignee: &str) -> bool {
+        self.timeline_items.nodes.last().is_some_and(|event| {
+            [&event.actor, &event.assignee]
+                .into_iter()
+                .all(|user| user.as_ref().and_then(|user| user.login.as_deref()) == Some(assignee))
+        })
     }
 }
 
