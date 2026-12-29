@@ -8,10 +8,6 @@ It assumes a human-in-the-loop workflow: agents do the work, and humans review, 
 
 ### Principles
 
-> **Laziness**: The quality that makes you go to great effort to reduce overall energy expenditure.
->
-> — Larry Wall, on the first of the [three great virtues of a programmer](https://threevirtues.dev/): Laziness, Impatience and Hubris
-
 - Keep the implementation as small as possible. Rely on existing crates and on the features of the agent CLIs.
 - Do not add handling for cases that this document assumes away (section 3) or leaves out (section 10).
 
@@ -54,6 +50,7 @@ Repository:
 Environment:
 
 - The repository is already cloned, and the orchestrator is started from the cloned directory.
+- `--worktree-dir` is reserved for this repository’s issue worktrees. Each existing `issue-<ID>` directory is a valid worktree for that issue.
 - `origin` is an HTTPS URL and points to the repository that holds the issues.
 - `git` and `gh` are installed.
 - The selected coding agent (`claude` or `codex`) is installed and authenticated.
@@ -76,7 +73,7 @@ Behavior of humans and agents:
 |---|---|
 | `Config` | Command-line arguments |
 | `GitHubClient` | Thin, generic wrapper around the GitHub API |
-| Scheduler | Tokio task started by `main`. Finds executable issues and starts agent runners within the concurrency limit |
+| Scheduler | Tokio task started by `main`. Finds executable issues and runs agents in parallel within the configured limit |
 | Agent runner | Tokio task started by the scheduler, one per running issue. Prepares the worktree, runs the selected coding agent in it and handles the result |
 
 `Config` and `GitHubClient` live until the process exits, so they are leaked and shared as `&'static`:
@@ -91,54 +88,18 @@ let client: &'static GitHubClient = Box::leak(Box::new(GitHubClient::new(config)
 
 ## 5. Configuration
 
-Parsed with the derive API of [clap](https://docs.rs/clap/latest/clap/). All arguments except `--model` are required and none has a default value: everything should be explicit.
+Use [clap](https://docs.rs/clap/latest/clap/) to parse the [command-line arguments](src/config.rs). All arguments except `--model` are required.
 
-```rs
-#[derive(Clone, Copy, Debug, clap::ValueEnum)]
-enum Agent {
-    Claude,
-    Codex,
-}
-
-#[derive(Debug, clap::Parser)]
-struct Config {
-    /// GitHub App ID
-    #[arg(long)]
-    app_id: u64,
-
-    /// GitHub App installation ID
-    #[arg(long)]
-    installation_id: u64,
-
-    /// Path to the private key (PEM) of the GitHub App
-    #[arg(long)]
-    private_key_path: PathBuf,
-
-    /// Maximum number of agents running in parallel
-    #[arg(long)]
-    max_parallel: NonZeroUsize,
-
-    /// Interval between fetches of executable issues, in seconds
-    #[arg(long)]
-    poll_interval: NonZeroU64,
-
-    /// GitHub username of the assignee
-    #[arg(long)]
-    assignee: String,
-
-    /// Directory in which the worktrees of the issues are created
-    #[arg(long)]
-    worktree_dir: PathBuf,
-
-    /// Coding agent to run
-    #[arg(long, value_enum)]
-    agent: Agent,
-
-    /// Model to pass to the agent. If omitted, the agent chooses it
-    #[arg(long)]
-    model: Option<String>,
-}
-```
+| Argument | Value |
+|---|---|
+| `--app-id`, `--installation-id` | GitHub App and installation IDs (`u64`) |
+| `--private-key-path` | Path to the app's PEM private key |
+| `--max-parallel` | Maximum number of agents running in parallel (positive integer) |
+| `--poll-interval` | Seconds between polls (positive integer) |
+| `--assignee` | GitHub username |
+| `--worktree-dir` | Parent directory for issue worktrees |
+| `--agent` | `claude` or `codex`, used for all issues |
+| `--model` | Model to use (optional) |
 
 ## 6. GitHub client
 
@@ -178,45 +139,11 @@ struct GitHubClient {
     repo: Repository,
     bot: Bot,
 }
-
-impl Repository {
-    /// Reads the owner and name from `git remote get-url origin`
-    async fn from_origin() -> Result<Self> {
-        todo!()
-    }
-}
-
-impl GitHubClient {
-    async fn new(config: &Config) -> Result<Self> {
-        todo!()
-    }
-
-    /// Sets the variables `owner` and `name` to the target repository
-    async fn graphql<T: DeserializeOwned>(
-        &self,
-        query: &str,
-        variables: serde_json::Value,
-    ) -> Result<T> {
-        todo!()
-    }
-
-    async fn create_comment(&self, id: IssueId, body: &str) -> Result<()> {
-        todo!()
-    }
-
-    async fn update_issue_status(&self, id: IssueId, status: IssueStatus) -> Result<()> {
-        todo!()
-    }
-
-    async fn create_access_token(&self) -> Result<SecretString> {
-        todo!()
-    }
-}
 ```
 
 ### `GitHubClient::new`
 
-1. Get the repository with `Repository::from_origin`.
+1. Read the repository owner and name from `git remote get-url origin`.
 2. Authenticate as the app with the private key. Get the app slug from `GET /app`.
 3. Switch to the installation. Get the user ID of the bot from `GET /users/<app slug>[bot]`. This is not the app ID.
 4. Fetch the repository once to verify authentication and access.
@@ -226,7 +153,7 @@ If any step fails, the orchestrator exits with an error.
 
 ### Other methods
 
-- `graphql`: use [`Octocrab::graphql`](https://docs.rs/octocrab/latest/octocrab/struct.Octocrab.html#method.graphql). GraphQL can return HTTP 200 with `errors` in the body; return `Err` in that case.
+- `graphql`: set `owner` and `name` to the target repository and use [`Octocrab::graphql`](https://docs.rs/octocrab/latest/octocrab/struct.Octocrab.html#method.graphql). GraphQL can return HTTP 200 with `errors` in the body; return `Err` in that case.
 - `create_comment`: use [`IssueHandler::create_comment`](https://docs.rs/octocrab/latest/octocrab/issues/struct.IssueHandler.html#method.create_comment).
 - `update_issue_status`: use [`Octocrab::patch`](https://docs.rs/octocrab/latest/octocrab/struct.Octocrab.html#method.patch) on `/repos/{owner}/{name}/issues/{id}` with the body `{"status": "<name>"}`.
 
@@ -384,36 +311,13 @@ struct AgentRunner {
     id: IssueId,
     status: IssueStatus,
 }
-
-impl AgentRunner {
-    fn new(
-        config: &'static Config,
-        client: &'static GitHubClient,
-        id: IssueId,
-        status: IssueStatus,
-    ) -> Self {
-        Self {
-            config,
-            client,
-            id,
-            status,
-        }
-    }
-
-    async fn run(self) -> IssueId {
-        todo!()
-    }
-}
 ```
 
 ### Preparing the environment variables
 
-`prepare_env` returns the environment variables that make `git`, `gh` and the agent act as the GitHub App:
+Issue a fresh GitHub App installation token for each run. Set `GH_TOKEN` for `gh` and use `gh` as Git's credential helper. Tokens expire after one hour.
 
-| Variable | Value |
-|---|---|
-| `GH_TOKEN` | A new access token from `create_access_token` |
-| `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>` | The git configuration below |
+Set the commit author and credential helper through `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>`. Clear existing helpers first so Git uses the app's credentials.
 
 ```rs
 let git_config = [
@@ -424,30 +328,26 @@ let git_config = [
 ];
 ```
 
-- `GH_TOKEN`: authenticates `gh` and, through the credential helper, `git`. Tokens expire after one hour, so issue a new one for every run. If one expires during a run, the next run resumes the work.
-- `GIT_CONFIG_*`: sets the commit author and the credential helper without touching any config file. The empty helper is required: it clears the local user's helpers, which would otherwise be used first.
-
 ### Preparing the worktree
 
-`prepare_worktree` returns the path to the worktree of the issue, `<worktree_dir>/issue-<ID>`. Each issue has its own worktree so that agents can work in parallel. If the path exists, it is reused. Otherwise, the worktree is created with the environment variables above:
+Reuse `<worktree_dir>/issue-<ID>` if it exists. Otherwise, create it from the default branch of `origin` with the environment above.
 
 ```sh
 git fetch --no-write-fetch-head origin HEAD:refs/heads/issue-<ID>
 git worktree add <worktree_dir>/issue-<ID> issue-<ID>
 ```
 
-The first command creates the local branch `issue-<ID>` from the latest default branch of `origin`. It updates no other branch, so agent runners can run it in parallel without conflicts.
+Each fetch targets only the issue branch and skips `FETCH_HEAD` so runners can fetch in parallel.
 
 ### Running the agent
 
-```rs
-let (program, args): (_, &[_]) = match config.agent {
-    Agent::Claude => ("claude", &["-p", "--permission-mode", "auto", "-c", "--output-format", "json"]),
-    Agent::Codex => ("codex", &["exec", "--approve-for-me", "resume", "--last", "--json"]),
-};
+| Agent | Command |
+|---|---|
+| Claude Code | `claude -p --permission-mode auto -c --output-format json` |
+| Codex | `codex exec --approve-for-me resume --last --json` |
 
-let mut command = Command::new(program);
-command.args(args);
+```rs
+let mut command = config.agent.command();
 if let Some(model) = &config.model {
     command.args(["--model", model]);
 }
@@ -458,11 +358,8 @@ let output = command
     .current_dir(worktree)
     .envs(env)
     .stdin(Stdio::null())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::piped())
     .kill_on_drop(true)
-    .spawn()?
-    .wait_with_output()
+    .output()
     .await?;
 ```
 
@@ -478,40 +375,22 @@ Return the `IssueId` in both cases, even if commenting or updating the status fa
 
 ### Prompt
 
-The prompt depends on the status of the issue:
+Choose the task by issue status and include it in the [prompt](src/agent_runner.rs).
 
-```rs
-let mut prompt = format!(
-    "Work on issue #{id} of https://github.com/{owner}/{name}. The assignee is {assignee}.\n\n"
-);
+| Status | Task |
+|---|---|
+| `Todo` | Read the issue and comments. Start the task or continue existing work. |
+| `In progress` | Resume interrupted work. |
+| `In review` | Read and address the PR review comments. |
 
-prompt.push_str(match status {
-    IssueStatus::Todo => {
-        "Read the title, description and comments of the issue and do the work. \
-        If there is existing work, continue from it."
-    }
-    IssueStatus::InProgress => "The work on the issue was interrupted. Resume it.",
-    IssueStatus::InReview => "Read the review comments on the PR and address them.",
-    _ => unreachable!("not executable"),
-});
+Include the issue number, repository URL and assignee. Instruct the agent to follow these steps in order:
 
-prompt.push_str(
-    "\n\n\
-    Follow these steps in this order:\n\
-    1. If there is already an open PR, use it, and convert it back to a draft if it is not one. \
-    Otherwise, open a draft PR linked to the issue as soon as there is something to commit.\n\
-    2. Finish the work and push it.\n\
-    3. Request a review from the assignee, even if they have already reviewed the PR.\n\
-    4. Mark the PR as ready for review.",
-);
+1. Reuse the open PR and convert it to a draft if needed. Otherwise, open a linked draft PR as soon as there is something to commit.
+2. Finish the work and push it.
+3. Request a review from the assignee, even if they have already reviewed the PR.
+4. Mark the PR as ready for review.
 
-prompt.push_str(
-    "\n\n\
-    Do not change the status of the issue, with one exception: if you need a human \
-    (e.g. the instructions are ambiguous or you lack a permission), comment the reason on the issue, \
-    set its status to `Backlog` and exit.",
-);
-```
+Leave the issue status unchanged unless human input is required. In that case, comment the reason on the issue, set it to `Backlog` and exit.
 
 ## 9. Logging
 

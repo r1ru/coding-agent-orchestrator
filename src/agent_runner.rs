@@ -24,6 +24,25 @@ struct ClaudeOutput {
     permission_denials: Option<Vec<Value>>,
 }
 
+impl Agent {
+    fn command(self) -> Command {
+        match self {
+            Self::Claude => {
+                let mut command = Command::new("claude");
+                command
+                    .args(["-p", "--permission-mode", "auto", "-c"])
+                    .args(["--output-format", "json"]);
+                command
+            }
+            Self::Codex => {
+                let mut command = Command::new("codex");
+                command.args(["exec", "--approve-for-me", "resume", "--last", "--json"]);
+                command
+            }
+        }
+    }
+}
+
 pub struct AgentRunner {
     config: &'static Config,
     client: &'static GitHubClient,
@@ -49,12 +68,10 @@ impl AgentRunner {
     pub async fn run(self) -> IssueId {
         info!(issue = %self.id, status = ?self.status, "agent started");
 
-        let result = match self.run_agent().await {
-            Ok(output) => match self.config.agent {
-                Agent::Claude => check_claude_output(self.id, &output),
-                Agent::Codex => check_codex_output(self.id, &output),
-            },
-            Err(error) => {
+        let result = match (self.config.agent, self.run_agent().await) {
+            (Agent::Claude, Ok(output)) => check_claude_output(self.id, &output),
+            (Agent::Codex, Ok(output)) => check_codex_output(self.id, &output),
+            (_, Err(error)) => {
                 let reason = format!("{error:#}");
                 warn!(issue = %self.id, reason, "agent failed");
                 Err(reason)
@@ -71,25 +88,7 @@ impl AgentRunner {
         let env = self.prepare_env().await?;
         let worktree = self.prepare_worktree(&env).await?;
 
-        let (program, args): (_, &[_]) = match self.config.agent {
-            Agent::Claude => (
-                "claude",
-                &[
-                    "-p",
-                    "--permission-mode",
-                    "auto",
-                    "-c",
-                    "--output-format",
-                    "json",
-                ],
-            ),
-            Agent::Codex => (
-                "codex",
-                &["exec", "--approve-for-me", "resume", "--last", "--json"],
-            ),
-        };
-        let mut command = Command::new(program);
-        command.args(args);
+        let mut command = self.config.agent.command();
         if let Some(model) = &self.config.model {
             command.args(["--model", model]);
         }
@@ -99,11 +98,8 @@ impl AgentRunner {
             .current_dir(worktree)
             .envs(env)
             .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
             .kill_on_drop(true)
-            .spawn()?
-            .wait_with_output()
+            .output()
             .await?;
         Ok(output)
     }
@@ -162,12 +158,7 @@ impl AgentRunner {
     }
 
     fn prompt(&self) -> String {
-        let mut prompt = format!(
-            "Work on issue #{} of https://github.com/{}. The assignee is {}.\n\n",
-            self.id, self.client.repo, self.config.assignee
-        );
-
-        prompt.push_str(match self.status {
+        let task = match self.status {
             IssueStatus::Todo => {
                 "Read the title, description and comments of the issue and do the work. \
                 If there is existing work, continue from it."
@@ -175,26 +166,22 @@ impl AgentRunner {
             IssueStatus::InProgress => "The work on the issue was interrupted. Resume it.",
             IssueStatus::InReview => "Read the review comments on the PR and address them.",
             _ => unreachable!("not executable"),
-        });
+        };
 
-        prompt.push_str(
-            "\n\n\
+        format!(
+            "Work on issue #{} of https://github.com/{}. The assignee is {}.\n\n\
+            {task}\n\n\
             Follow these steps in this order:\n\
             1. If there is already an open PR, use it, and convert it back to a draft if it is not one. \
             Otherwise, open a draft PR linked to the issue as soon as there is something to commit.\n\
             2. Finish the work and push it.\n\
             3. Request a review from the assignee, even if they have already reviewed the PR.\n\
-            4. Mark the PR as ready for review.",
-        );
-
-        prompt.push_str(
-            "\n\n\
+            4. Mark the PR as ready for review.\n\n\
             Do not change the status of the issue, with one exception: if you need a human \
             (e.g. the instructions are ambiguous or you lack a permission), comment the reason on the issue, \
             set its status to `Backlog` and exit.",
-        );
-
-        prompt
+            self.id, self.client.repo, self.config.assignee
+        )
     }
 
     async fn report_failure(&self, reason: &str) {
