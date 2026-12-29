@@ -87,7 +87,7 @@ let client: &'static GitHubClient = Box::leak(Box::new(GitHubClient::new(config)
 
 ## 5. Configuration
 
-Use [clap](https://docs.rs/clap/latest/clap/) to parse the [command-line arguments](src/config.rs). All arguments except `--model` are required.
+Use [clap](https://docs.rs/clap/latest/clap/) to parse the command-line arguments. All arguments except `--model` are required.
 
 | Argument | Value |
 |---|---|
@@ -157,7 +157,7 @@ If any step fails, the orchestrator exits with an error.
 - `create_comment`: use [`IssueHandler::create_comment`](https://docs.rs/octocrab/latest/octocrab/issues/struct.IssueHandler.html#method.create_comment).
 - `update_issue_status`: use [`Octocrab::patch`](https://docs.rs/octocrab/latest/octocrab/struct.Octocrab.html#method.patch) on `/repos/{owner}/{name}/issues/{id}` with the body `{"status": "<name>"}`.
 
-The names of the statuses are `Draft`, `Backlog`, `Todo`, `In progress`, `In review`, `Done`, `Not planned` and `Duplicate`. Issue statuses are in public preview, so check the behavior described in this document against a real repository.
+[Issue statuses](https://docs.github.com/en/issues/tracking-your-work-with-issues/learning-about-issues/about-issue-statuses) are in public preview, so verify their behavior against a real repository.
 
 ## 7. Scheduler
 
@@ -260,7 +260,9 @@ query($owner: String!, $name: String!, $assignee: String!, $cursor: String) {
 }
 ```
 
-Repeat the query with `$cursor` set to `endCursor` while `hasNextPage` is true. It only returns open issues of type `Task` assigned to the assignee, so self-assignment and the conditions on the status are left to check:
+Repeat the query with `$cursor` set to `endCursor` while `hasNextPage` is true. The query returns only open `Task` issues assigned to the assignee.
+
+Check self-assignment and skip issues with no status, `Draft` or `Backlog`. Closed statuses (`Done`, `Not planned` and `Duplicate`) are unreachable because the query filters by `states: OPEN`.
 
 ```rs
 let self_assigned = issue.last_assigned_event.is_some_and(|event| {
@@ -270,10 +272,11 @@ if !self_assigned {
     return None;
 }
 
-let executable = match issue.status {
-    Some(Todo) => issue.blocked_by.iter().all(|blocker| blocker.state != Open),
-    Some(InProgress) => true,
-    Some(InReview) => issue
+let executable = match issue.status? {
+    Draft | Backlog => false,
+    Todo => issue.blocked_by.iter().all(|blocker| blocker.state != Open),
+    InProgress => true,
+    InReview => issue
         .linked_prs
         .iter()
         .find(|pr| pr.state == Open)
@@ -281,7 +284,7 @@ let executable = match issue.status {
             !pr.requested_reviewers.contains(&config.assignee)
                 && pr.latest_review == Some(ChangesRequested)
         }),
-    _ => false,
+    _ => unreachable!("closed status on an open issue"),
 };
 ```
 
@@ -375,17 +378,23 @@ Return the `IssueId` in both cases, even if commenting or updating the status fa
 
 ### Prompt
 
-Choose the task by issue status and include it in the [prompt](src/agent_runner.rs).
+Every prompt includes the issue number, the assignee's GitHub username and instructions specific to the issue status.
 
-| Status | Task |
+Tell the agent that the current directory is a dedicated Git worktree for this issue and that it must do all repository work there.
+
+#### Instructions by issue status
+
+| Status | Instructions |
 |---|---|
-| `Todo` | Read the issue and comments. Start the task or continue existing work. |
-| `In progress` | Resume interrupted work. |
+| `Todo` | Read the issue and comments. Start work or continue where you left off. |
+| `In progress` | Review the issue, existing changes and any linked PR, then resume the work. |
 | `In review` | Read and address the PR review comments. |
 
-Include the issue number, repository URL and assignee. Instruct the agent to follow these steps in order:
+#### Shared instructions
 
-1. Reuse the open PR and convert it to a draft if needed. Otherwise, open a linked draft PR as soon as there is something to commit.
+For every status, instruct the agent to follow these steps in order.
+
+1. Reuse any open PR linked to this issue and convert it to a draft if needed. Otherwise, open a linked draft PR as soon as there is something to commit.
 2. Finish the work and push it.
 3. Request a review from the assignee, even if they have already reviewed the PR.
 4. Mark the PR as ready for review.

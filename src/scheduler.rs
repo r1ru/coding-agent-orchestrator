@@ -120,6 +120,7 @@ impl Issue {
 
         let status = self.status.as_ref()?.name;
         let executable = match status {
+            IssueStatus::Draft | IssueStatus::Backlog => false,
             IssueStatus::Todo => self
                 .blocked_by
                 .nodes
@@ -132,7 +133,7 @@ impl Issue {
                 .iter()
                 .find(|pr| pr.state == State::Open)
                 .is_some_and(|pr| pr.is_awaiting_changes(assignee)),
-            _ => false,
+            _ => unreachable!("closed status on an open issue"),
         };
         executable.then_some(status)
     }
