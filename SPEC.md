@@ -90,7 +90,7 @@ let client: &'static GitHubClient = Box::leak(Box::new(GitHubClient::new(config)
 
 ## 5. Configuration
 
-Parsed with the derive API of [clap](https://docs.rs/clap/latest/clap/). All arguments are required and none has a default value: everything should be explicit.
+Parsed with the derive API of [clap](https://docs.rs/clap/latest/clap/). All arguments except `--model` are required and none has a default value: everything should be explicit.
 
 ```rs
 #[derive(Debug, clap::Parser)]
@@ -123,9 +123,9 @@ struct Config {
     #[arg(long)]
     worktree_dir: PathBuf,
 
-    /// Model used by Claude Code (an alias or a full name)
+    /// Model used by Claude Code (an alias or a full name). If omitted, Claude Code chooses it
     #[arg(long)]
-    model: String,
+    model: Option<String>,
 }
 ```
 
@@ -430,11 +430,15 @@ The first command creates the local branch `issue-<ID>` from the latest default 
 ### Running `claude`
 
 ```rs
-let output = tokio::process::Command::new("claude")
+let mut command = tokio::process::Command::new("claude");
+command
     .args(["-p", "--permission-mode", "auto"])
-    .args(["--model", &config.model])
     .args(["--output-format", "json"])
-    .arg("-c")
+    .arg("-c");
+if let Some(model) = &config.model {
+    command.args(["--model", model]);
+}
+let output = command
     .arg("--")
     .arg(&prompt)
     .current_dir(worktree)
@@ -450,7 +454,7 @@ let output = tokio::process::Command::new("claude")
 
 - `-c`: resumes the latest session of the current directory, i.e. of the worktree. It also works on the first run, when there is no session yet.
 - `--permission-mode auto`: runs without permission prompts, which nobody could answer.
-- `--model`: uses the configured model, regardless of the local user's settings and the model of the resumed session. It is not validated at startup.
+- `--model`: passed only if configured. Otherwise, `claude` chooses the model: a new session uses the local user's settings and a resumed one normally keeps its model. The value is not validated at startup.
 - `--output-format json`: provides the reason for a failure and the fields to log.
 
 ### Handling the result

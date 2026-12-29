@@ -137,11 +137,15 @@ impl AgentRunner {
         let env = self.prepare_env().await?;
         let worktree = self.prepare_worktree(&env).await?;
 
-        let output = Command::new("claude")
+        let mut command = Command::new("claude");
+        command
             .args(["-p", "--permission-mode", "auto"])
-            .args(["--model", &self.config.model])
             .args(["--output-format", "json"])
-            .arg("-c")
+            .arg("-c");
+        if let Some(model) = &self.config.model {
+            command.args(["--model", model]);
+        }
+        let output = command
             .arg("--")
             .arg(self.prompt())
             .current_dir(worktree)

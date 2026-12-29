@@ -35,7 +35,7 @@ pub struct Config {
     #[arg(long)]
     pub worktree_dir: PathBuf,
 
-    /// Model used by Claude Code (an alias or a full name)
+    /// Model used by Claude Code (an alias or a full name). If omitted, Claude Code chooses it
     #[arg(long)]
-    pub model: String,
+    pub model: Option<String>,
 }
