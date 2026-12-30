@@ -217,7 +217,7 @@ Do not fetch in a separate task: if an issue is removed from `running` during a 
 query($owner: String!, $name: String!, $assignee: String!, $cursor: String) {
   repository(owner: $owner, name: $name) {
     issues(
-      first: 100
+      first: 10
       after: $cursor
       states: OPEN
       filterBy: { assignee: $assignee, type: "Task" }
