@@ -399,6 +399,8 @@ For every status, instruct the agent to follow these steps in order.
 3. Request a review from the assignee, even if they have already reviewed the PR.
 4. Mark the PR as ready for review.
 
+Before requesting a re-review, reply briefly to each review comment, in its thread if it has one or in a PR comment otherwise. Leave threads unresolved, and edit the PR description only if it is no longer accurate.
+
 Leave the issue status unchanged unless human input is required. In that case, comment the reason on the issue, set it to `Backlog` and exit.
 
 ## 9. Logging

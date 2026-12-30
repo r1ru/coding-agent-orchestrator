@@ -181,6 +181,8 @@ impl AgentRunner {
             2. Finish the work and push it.\n\
             3. Request a review from the assignee, even if they have already reviewed the PR.\n\
             4. Mark the PR as ready for review.\n\n\
+            Before requesting a re-review, reply briefly to each review comment, in its thread if it has one or in a PR comment otherwise. \
+            Leave threads unresolved, and edit the PR description only if it is no longer accurate.\n\n\
             Do not change the status of the issue, with one exception: if you need a human \
             (e.g. the instructions are ambiguous or you lack a permission), comment the reason on the issue, \
             set its status to `Backlog` and exit.",
