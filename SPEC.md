@@ -378,30 +378,22 @@ Return the `IssueId` in both cases, even if commenting or updating the status fa
 
 ### Prompt
 
-Every prompt includes the issue number, the assignee's GitHub username and instructions specific to the issue status.
+The prompt is the same for every issue status. It includes the issue number and the assignee's GitHub username.
 
 Tell the agent that the current directory is a dedicated Git worktree for this issue and that it must do all repository work there.
 
-#### Instructions by issue status
+Tell the agent to read the issue and its comments, along with any existing changes and linked PR including its reviews, then do the remaining work.
 
-| Status | Instructions |
-|---|---|
-| `Todo` | Read the issue and comments. Start work or continue where you left off. |
-| `In progress` | Review the issue, existing changes and any linked PR, then resume the work. |
-| `In review` | Read and address the PR review comments. |
-
-#### Shared instructions
-
-For every status, instruct the agent to follow these steps in order.
+Tell the agent to follow these steps in order.
 
 1. Reuse any open PR linked to this issue and convert it to a draft if needed. Otherwise, open a linked draft PR as soon as there is something to commit.
 2. Finish the work and push it.
 3. Request a review from the assignee, even if they have already reviewed the PR.
 4. Mark the PR as ready for review.
 
-Before requesting a re-review, reply briefly to each review comment, in its thread if it has one or in a PR comment otherwise. Leave threads unresolved, and edit the PR description only if it is no longer accurate.
+Tell the agent to reply briefly to each review comment before requesting a re-review, in its thread if it has one or in a PR comment otherwise. Tell the agent to leave threads unresolved and edit the PR description only if it is no longer accurate.
 
-Leave the issue status unchanged unless human input is required. In that case, comment the reason on the issue, set it to `Backlog` and exit.
+Tell the agent to leave the issue status unchanged unless human input is required. In that case, the agent must comment the reason on the issue, set the status to `Backlog` and exit.
 
 ## 9. Logging
 

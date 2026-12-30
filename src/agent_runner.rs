@@ -158,23 +158,12 @@ impl AgentRunner {
     }
 
     fn prompt(&self) -> String {
-        let task = match self.status {
-            IssueStatus::Todo => {
-                "Read the title, description and comments of the issue and do the work. \
-                If there is existing work, continue from it."
-            }
-            IssueStatus::InProgress => {
-                "Review the issue, existing changes and any linked PR, then resume the work."
-            }
-            IssueStatus::InReview => "Read the review comments on the PR and address them.",
-            _ => unreachable!("not executable"),
-        };
-
         format!(
             "Work on issue #{}. The assignee is {}.\n\
             The current directory is a dedicated Git worktree for this issue. \
             Do all repository work in this worktree.\n\n\
-            {task}\n\n\
+            Read the issue and its comments, along with any existing changes and linked PR including its reviews, \
+            then do the remaining work.\n\n\
             Follow these steps in this order:\n\
             1. If an open PR is linked to this issue, use it and convert it to a draft if needed. \
             Otherwise, open a draft PR linked to the issue as soon as there is something to commit.\n\
